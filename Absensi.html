@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sistem Absensi QR Code</title>
+  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 500px;
+      margin: 20px auto;
+      padding: 0 15px;
+      text-align: center;
+      background-color: #f4f6f8;
+    }
+    h2 { color: #1a73e8; }
+    #reader {
+      width: 100%;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+      background: #fff;
+    }
+    #status {
+      margin-top: 20px;
+      padding: 15px;
+      border-radius: 8px;
+      font-weight: bold;
+      display: none;
+    }
+    .loading { background-color: #fff3cd; color: #856404; }
+    .success { background-color: #d4edda; color: #155724; }
+    .error { background-color: #f8d7da; color: #721c24; }
+  </style>
+</head>
+<body>
+
+  <h2>Scan QR Code Absensi</h2>
+  <div id="reader"></div>
+  <div id="status"></div>
+
+  <script>
+    // GANTI URL DI BAWAH INI DENGAN URL WEB APP APPS SCRIPT ANDA
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwRWVMWt-ItKMMxICFxnLhI6_Nly9fdTt0DTjQMoSPxBwGxbYhP_7gzl9PK74uM9UYLRA/exec";
+
+    let isProcessing = false;
+    const statusDiv = document.getElementById("status");
+
+    function tampilkanStatus(pesan, tipe) {
+      statusDiv.style.display = "block";
+      statusDiv.className = tipe;
+      statusDiv.innerHTML = pesan;
+    }
+
+    function onScanSuccess(decodedText) {
+      // Mencegah pemindaian ganda dalam waktu berdekatan
+      if (isProcessing) return;
+      isProcessing = true;
+
+      tampilkanStatus("Memproses data: " + decodedText + "...", "loading");
+
+      fetch(SCRIPT_URL, {
+        method: "POST",
+        body: JSON.stringify({ qrData: decodedText })
+      })
+      .then(response => response.json())
+      .then(result => {
+        if (result.status === "sukses") {
+          tampilkanStatus(
+            `Berhasil Absen!<br>ID: ${result.data}<br>Waktu: ${result.tanggal} pukul ${result.waktu}`,
+            "success"
+          );
+        } else {
+          tampilkanStatus("Gagal menyimpan: " + result.message, "error");
+        }
+      })
+      .catch(error => {
+        tampilkanStatus("Terjadi kesalahan koneksi.", "error");
+        console.error("Error:", error);
+      })
+      .finally(() => {
+        // Jeda 3 detik sebelum kamera siap memindai QR berikutnya
+        setTimeout(() => {
+          isProcessing = false;
+        }, 3000);
+      });
+    }
+
+    // Inisialisasi kamera pemindai
+    const html5QrcodeScanner = new Html5QrcodeScanner(
+      "reader",
+      { fps: 10, qrbox: { width: 250, height: 250 } },
+      false
+    );
+    html5QrcodeScanner.render(onScanSuccess);
+  </script>
+
+</body>
+</html>
