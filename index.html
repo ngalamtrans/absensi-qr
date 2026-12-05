@@ -3,28 +3,44 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Absensi QR Code</title>
-  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+  <title>Absensi QR Scanner USB</title>
   <style>
     body {
       font-family: system-ui, -apple-system, sans-serif;
-      max-width: 500px;
-      margin: 24px auto;
+      max-width: 520px;
+      margin: 40px auto;
       padding: 0 16px;
       text-align: center;
       background-color: #f4f6f8;
       color: #1f2937;
     }
+    .card {
+      background: #ffffff;
+      padding: 24px;
+      border-radius: 12px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+    }
     h2 {
       color: #1a73e8;
-      margin-bottom: 16px;
+      margin-top: 0;
+      margin-bottom: 10px;
     }
-    #reader {
+    p.hint {
+      font-size: 14px;
+      color: #4b5563;
+      margin-bottom: 18px;
+    }
+    #qrInput {
       width: 100%;
-      border-radius: 12px;
-      overflow: hidden;
-      background: #ffffff;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+      box-sizing: border-box;
+      padding: 14px;
+      font-size: 16px;
+      border: 2px solid #1a73e8;
+      border-radius: 8px;
+      outline: none;
+    }
+    #qrInput:focus {
+      box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.2);
     }
     #status {
       margin-top: 18px;
@@ -42,6 +58,10 @@
       background-color: #dcfce7;
       color: #166534;
     }
+    .warning {
+      background-color: #ffedd5;
+      color: #9a3412;
+    }
     .error {
       background-color: #fee2e2;
       color: #991b1b;
@@ -50,15 +70,29 @@
 </head>
 <body>
 
-  <h2>Scan QR Code Absensi</h2>
-  <div id="reader"></div>
-  <div id="status"></div>
+  <div class="card">
+    <h2>Absensi QR Code (Scanner USB)</h2>
+    <p class="hint">Pastikan kursor aktif di kolom di bawah, lalu arahkan scanner USB ke QR Code.</p>
+
+    <input
+      type="text"
+      id="qrInput"
+      autofocus
+      autocomplete="off"
+      placeholder="Menunggu hasil scan QR Code..."
+    />
+
+    <div id="status"></div>
+  </div>
 
   <script>
     const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzxNigiZnbPkc1phbLTe6AO4EGw_l7xBoa6JsLA0_n_A6W4SHbmFHRozIgMq55ZsKLB4g/exec";
+    const COOLDOWN_MS = 5 * 60 * 1000; // 5 menit dalam milidetik
+    const STORAGE_KEY = "qr_absensi_last_scan_v1";
 
-    let isProcessing = false;
+    const qrInput = document.getElementById("qrInput");
     const statusDiv = document.getElementById("status");
+    let isSending = false;
 
     function tampilkanStatus(pesan, tipe) {
       statusDiv.style.display = "block";
@@ -66,50 +100,117 @@
       statusDiv.innerHTML = pesan;
     }
 
-    function onScanSuccess(decodedText) {
-      if (isProcessing) return;
-      isProcessing = true;
-
-      tampilkanStatus("Mengirim data absensi...", "loading");
-
-      fetch(SCRIPT_URL, {
-        method: "POST",
-        body: JSON.stringify({
-          qrData: decodedText,
-          status: "Hadir"
-        })
-      })
-      .then(response => response.json())
-      .then(result => {
-        if (result.status === "sukses") {
-          tampilkanStatus(
-            `Absensi Berhasil (#${result.no})<br>` +
-            `Name: ${result.name || "-"}<br>` +
-            `Job Title: ${result.jobTitle || "-"}<br>` +
-            `Date & Time: ${result.date} ${result.time}`,
-            "success"
-          );
-        } else {
-          tampilkanStatus("Gagal menyimpan: " + result.message, "error");
-        }
-      })
-      .catch(error => {
-        tampilkanStatus("Gagal terhubung ke server absensi.", "error");
-        console.error(error);
-      })
-      .finally(() => {
-        setTimeout(() => {
-          isProcessing = false;
-        }, 3000);
-      });
+    function jagaFokus() {
+      if (!isSending && document.activeElement !== qrInput) {
+        qrInput.focus();
+      }
     }
 
-    const html5QrcodeScanner = new Html5QrcodeScanner(
-      "reader",
-      { fps: 10, qrbox: { width: 250, height: 250 } },
-      false
-    );
-    html5QrcodeScanner.render(onScanSuccess);
+    function ambilRiwayatScan() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function simpanWaktuScan(kode, timestamp) {
+      try {
+        const riwayat = ambilRiwayatScan();
+        riwayat[kode] = timestamp;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(riwayat));
+      } catch (e) {
+        console.error("Gagal menyimpan riwayat scan:", e);
+      }
+    }
+
+    function formatSisaWaktu(ms) {
+      const totalDetik = Math.ceil(ms / 1000);
+      const menit = Math.floor(totalDetik / 60);
+      const detik = totalDetik % 60;
+      if (menit > 0) {
+        return `${menit} menit ${detik} detik`;
+      }
+      return `${detik} detik`;
+    }
+
+    function ekstrakNamaTampilan(kode) {
+      if (kode.startsWith("{")) {
+        try {
+          const obj = JSON.parse(kode);
+          return obj.name || obj.Name || kode;
+        } catch (e) {
+          return kode;
+        }
+      }
+      const bagian = kode.split("|").map(item => item.trim());
+      return bagian[0] || kode;
+    }
+
+    setInterval(jagaFokus, 400);
+
+    qrInput.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+
+        const rawValue = qrInput.value.trim();
+        qrInput.value = "";
+
+        if (!rawValue || isSending) return;
+
+        const sekarang = Date.now();
+        const riwayat = ambilRiwayatScan();
+        const scanTerakhir = riwayat[rawValue];
+
+        if (scanTerakhir && (sekarang - scanTerakhir) < COOLDOWN_MS) {
+          const sisaMs = COOLDOWN_MS - (sekarang - scanTerakhir);
+          const namaTampil = ekstrakNamaTampilan(rawValue);
+          tampilkanStatus(
+            `Scan Ganda Ditolak!<br>` +
+            `Data: ${namaTampil}<br>` +
+            `Sudah absen dalam 5 menit terakhir. Coba lagi dalam ${formatSisaWaktu(sisaMs)}.`,
+            "warning"
+          );
+          qrInput.focus();
+          return;
+        }
+
+        isSending = true;
+        tampilkanStatus("Mengirim data absensi...", "loading");
+
+        fetch(SCRIPT_URL, {
+          method: "POST",
+          body: JSON.stringify({
+            qrData: rawValue,
+            status: "Hadir"
+          })
+        })
+        .then(response => response.json())
+        .then(result => {
+          if (result.status === "sukses") {
+            simpanWaktuScan(rawValue, sekarang);
+            tampilkanStatus(
+              `Absensi Berhasil (#${result.no})<br>` +
+              `Name: ${result.name || "-"}<br>` +
+              `Org: ${result.org || "-"}<br>` +
+              `Job Title: ${result.jobTitle || "-"}<br>` +
+              `Date & Time: ${result.date} ${result.time}`,
+              "success"
+            );
+          } else {
+            tampilkanStatus("Gagal menyimpan: " + result.message, "error");
+          }
+        })
+        .catch(error => {
+          tampilkanStatus("Gagal terhubung ke server absensi.", "error");
+          console.error(error);
+        })
+        .finally(() => {
+          isSending = false;
+          qrInput.focus();
+        });
+      }
+    });
   </script>
 
 </body>
