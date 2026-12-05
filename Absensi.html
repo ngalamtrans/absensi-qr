@@ -3,35 +3,49 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Sistem Absensi QR Code</title>
+  <title>Absensi QR Code</title>
   <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
   <style>
     body {
       font-family: system-ui, -apple-system, sans-serif;
       max-width: 500px;
-      margin: 20px auto;
-      padding: 0 15px;
+      margin: 24px auto;
+      padding: 0 16px;
       text-align: center;
       background-color: #f4f6f8;
+      color: #1f2937;
     }
-    h2 { color: #1a73e8; }
+    h2 {
+      color: #1a73e8;
+      margin-bottom: 16px;
+    }
     #reader {
       width: 100%;
-      border-radius: 10px;
+      border-radius: 12px;
       overflow: hidden;
-      box-shadow: 0 4px 10px rgba(0,0,0,0.1);
-      background: #fff;
+      background: #ffffff;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
     }
     #status {
-      margin-top: 20px;
-      padding: 15px;
-      border-radius: 8px;
-      font-weight: bold;
+      margin-top: 18px;
+      padding: 14px;
+      border-radius: 10px;
+      font-weight: 600;
       display: none;
+      line-height: 1.5;
     }
-    .loading { background-color: #fff3cd; color: #856404; }
-    .success { background-color: #d4edda; color: #155724; }
-    .error { background-color: #f8d7da; color: #721c24; }
+    .loading {
+      background-color: #fef3c7;
+      color: #92400e;
+    }
+    .success {
+      background-color: #dcfce7;
+      color: #166534;
+    }
+    .error {
+      background-color: #fee2e2;
+      color: #991b1b;
+    }
   </style>
 </head>
 <body>
@@ -41,8 +55,7 @@
   <div id="status"></div>
 
   <script>
-    // GANTI URL DI BAWAH INI DENGAN URL WEB APP APPS SCRIPT ANDA
-    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwRWVMWt-ItKMMxICFxnLhI6_Nly9fdTt0DTjQMoSPxBwGxbYhP_7gzl9PK74uM9UYLRA/exec";
+    const SCRIPT_URL = "TEMPEL_URL_WEB_APP_ANDA_DI_SINI";
 
     let isProcessing = false;
     const statusDiv = document.getElementById("status");
@@ -54,21 +67,26 @@
     }
 
     function onScanSuccess(decodedText) {
-      // Mencegah pemindaian ganda dalam waktu berdekatan
       if (isProcessing) return;
       isProcessing = true;
 
-      tampilkanStatus("Memproses data: " + decodedText + "...", "loading");
+      tampilkanStatus("Mengirim data absensi...", "loading");
 
       fetch(SCRIPT_URL, {
         method: "POST",
-        body: JSON.stringify({ qrData: decodedText })
+        body: JSON.stringify({
+          qrData: decodedText,
+          status: "Hadir"
+        })
       })
       .then(response => response.json())
       .then(result => {
         if (result.status === "sukses") {
           tampilkanStatus(
-            `Berhasil Absen!<br>ID: ${result.data}<br>Waktu: ${result.tanggal} pukul ${result.waktu}`,
+            `Absensi Berhasil (#${result.no})<br>` +
+            `Name: ${result.name || "-"}<br>` +
+            `Job Title: ${result.jobTitle || "-"}<br>` +
+            `Date & Time: ${result.date} ${result.time}`,
             "success"
           );
         } else {
@@ -76,18 +94,16 @@
         }
       })
       .catch(error => {
-        tampilkanStatus("Terjadi kesalahan koneksi.", "error");
-        console.error("Error:", error);
+        tampilkanStatus("Gagal terhubung ke server absensi.", "error");
+        console.error(error);
       })
       .finally(() => {
-        // Jeda 3 detik sebelum kamera siap memindai QR berikutnya
         setTimeout(() => {
           isProcessing = false;
         }, 3000);
       });
     }
 
-    // Inisialisasi kamera pemindai
     const html5QrcodeScanner = new Html5QrcodeScanner(
       "reader",
       { fps: 10, qrbox: { width: 250, height: 250 } },
