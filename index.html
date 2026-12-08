@@ -86,7 +86,7 @@
   </div>
 
   <script>
-    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzxNigiZnbPkc1phbLTe6AO4EGw_l7xBoa6JsLA0_n_A6W4SHbmFHRozIgMq55ZsKLB4g/exec";
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxo30AvRSJVd-VrZypGuN2hj09DbKdWZok_1Xj6ftk8dFfn87NKoyJhvXaaDx01ylsPVQ/exec";
     const COOLDOWN_MS = 5 * 60 * 1000; // 5 menit dalam milidetik
     const STORAGE_KEY = "qr_absensi_last_scan_v1";
 
@@ -197,6 +197,14 @@
               `Date & Time: ${result.date} ${result.time}`,
               "success"
             );
+            } else if (result.status === "duplicate") {
+          simpanWaktuScan(rawValue, sekarang);
+          tampilkanStatus(
+            `Scan Ganda Ditolak Server!<br>` +
+            `Data: ${result.name || "-"}<br>` +
+            `${result.message}`,
+            "warning"
+          );
           } else {
             tampilkanStatus("Gagal menyimpan: " + result.message, "error");
           }
