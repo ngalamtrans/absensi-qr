@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <title>Absensi QR Code</title>
-  <!-- Library pembaca QR untuk Kamera Ponsel -->
-  <script src="https://script.google.com/macros/s/AKfycbzarkbvQL7VC423HogzirHJ1IhA3Yki5YUxNno7Tbhj-l9INfkQZwxOmBoLEDoGqc8OZg/exec" type="text/javascript"></script>
+  <!-- Link CDN lengkap untuk library html5-qrcode -->
+  <script src="https://unpkg.com" type="text/javascript"></script>
   <style>
     body {
       font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
@@ -61,8 +61,10 @@
     }
     #reader {
       width: 100%;
+      min-height: 250px;
       border-radius: 8px;
       overflow: hidden;
+      background: #000;
     }
     #usb-input {
       width: 90%;
@@ -129,11 +131,9 @@
     document.getElementById('status-box').className = 'status-box';
     document.getElementById('status-box').innerHTML = '';
 
-    // Atur tampilan tombol aktif
     document.getElementById('btn-kamera').classList.toggle('active', mode === 'kamera');
     document.getElementById('btn-usb').classList.toggle('active', mode === 'usb');
 
-    // Atur tampilan kotak scanner
     document.getElementById('box-kamera').classList.toggle('active', mode === 'kamera');
     document.getElementById('box-usb').classList.toggle('active', mode === 'usb');
 
@@ -148,21 +148,50 @@
   }
 
   function mulaiKamera() {
+    // Pastikan library berhasil dimuat
+    if (typeof Html5Qrcode === "undefined") {
+      tampilkanStatus("error", "❌ Library kamera gagal dimuat. Periksa koneksi internet Anda lalu muat ulang halaman.");
+      return;
+    }
+
+    tampilkanStatus("loading", "Meminta izin akses kamera...");
+
     if (!html5QrCode) {
       html5QrCode = new Html5Qrcode("reader");
     }
-    html5QrCode.start(
-      { facingMode: "environment" }, // Menggunakan kamera belakang ponsel
-      { fps: 10, qrbox: { width: 220, height: 220 } },
-      (decodedText) => {
-        if (!isProcessing) {
-          kirimData(decodedText, "Kamera Ponsel");
-        }
-      },
-      (errorMessage) => { /* Abaikan error pembacaan frame kosong */ }
-    ).catch((err) => {
-      tampilkanStatus("error", "Gagal mengakses kamera: " + err);
-    });
+
+    const config = { fps: 10, qrbox: { width: 220, height: 220 } };
+
+    // Coba kamera belakang terlebih dahulu, jika gagal otomatis pakai kamera yang tersedia (misal webcam laptop)
+    html5QrCode.start({ facingMode: "environment" }, config, onScanSuccess)
+      .then(() => {
+        document.getElementById('status-box').className = 'status-box'; // Sembunyikan pesan loading
+      })
+      .catch(() => {
+        Html5Qrcode.getCameras().then(devices => {
+          if (devices && devices.length > 0) {
+            // Pilih kamera terakhir (biasanya kamera belakang di HP, atau kamera utama di laptop)
+            const cameraId = devices[devices.length - 1].id;
+            html5QrCode.start(cameraId, config, onScanSuccess)
+              .then(() => {
+                document.getElementById('status-box').className = 'status-box';
+              })
+              .catch(err => {
+                tampilkanStatus("error", "❌ Gagal membuka kamera: " + err);
+              });
+          } else {
+            tampilkanStatus("error", "❌ Kamera tidak ditemukan pada perangkat ini.");
+          }
+        }).catch(err => {
+          tampilkanStatus("error", "❌ Izin kamera ditolak oleh browser. Pastikan izin kamera diaktifkan di pengaturan situs browser Anda.");
+        });
+      });
+  }
+
+  function onScanSuccess(decodedText) {
+    if (!isProcessing) {
+      kirimData(decodedText, "Kamera Ponsel");
+    }
   }
 
   function hentikanKamera() {
@@ -171,20 +200,18 @@
     }
   }
 
-  // Deteksi input dari Scanner USB (Scanner USB otomatis mengirim tombol Enter)
   const usbInput = document.getElementById('usb-input');
   usbInput.addEventListener('keypress', function(e) {
     if (e.key === 'Enter') {
       e.preventDefault();
       const qrValue = usbInput.value.trim();
-      usbInput.value = ''; // Langsung kosongkan untuk scan berikutnya
+      usbInput.value = '';
       if (qrValue && !isProcessing) {
         kirimData(qrValue, "Scanner USB");
       }
     }
   });
 
-  // Jaga fokus input jika pengguna tidak sengaja klik di luar kotak saat mode USB
   document.addEventListener('click', function() {
     if (currentMode === 'usb') {
       usbInput.focus();
@@ -214,7 +241,6 @@
           tampilkanStatus("error", `❌ <b>Gagal:</b> ${res.message}`);
         }
 
-        // Beri jeda 2 detik sebelum siap menerima scan berikutnya
         setTimeout(() => {
           isProcessing = false;
           if (currentMode === 'usb') usbInput.focus();
