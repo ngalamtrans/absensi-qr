@@ -2,8 +2,9 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Absensi QR Code</title>
-  <!-- Link CDN lengkap untuk library html5-qrcode -->
+  <!-- Library pembaca QR untuk Kamera Ponsel -->
   <script src="https://unpkg.com" type="text/javascript"></script>
   <style>
     body {
@@ -122,6 +123,9 @@
 </div>
 
 <script>
+  // TEMPELKAN URL WEB APP GOOGLE APPS SCRIPT ANDA DI BAWAH INI:
+  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzarkbvQL7VC423HogzirHJ1IhA3Yki5YUxNno7Tbhj-l9INfkQZwxOmBoLEDoGqc8OZg/exec";
+
   let html5QrCode = null;
   let isProcessing = false;
   let currentMode = "";
@@ -148,9 +152,8 @@
   }
 
   function mulaiKamera() {
-    // Pastikan library berhasil dimuat
     if (typeof Html5Qrcode === "undefined") {
-      tampilkanStatus("error", "❌ Library kamera gagal dimuat. Periksa koneksi internet Anda lalu muat ulang halaman.");
+      tampilkanStatus("error", "❌ Library kamera gagal dimuat. Periksa koneksi internet Anda.");
       return;
     }
 
@@ -162,15 +165,13 @@
 
     const config = { fps: 10, qrbox: { width: 220, height: 220 } };
 
-    // Coba kamera belakang terlebih dahulu, jika gagal otomatis pakai kamera yang tersedia (misal webcam laptop)
     html5QrCode.start({ facingMode: "environment" }, config, onScanSuccess)
       .then(() => {
-        document.getElementById('status-box').className = 'status-box'; // Sembunyikan pesan loading
+        document.getElementById('status-box').className = 'status-box';
       })
       .catch(() => {
         Html5Qrcode.getCameras().then(devices => {
           if (devices && devices.length > 0) {
-            // Pilih kamera terakhir (biasanya kamera belakang di HP, atau kamera utama di laptop)
             const cameraId = devices[devices.length - 1].id;
             html5QrCode.start(cameraId, config, onScanSuccess)
               .then(() => {
@@ -182,8 +183,8 @@
           } else {
             tampilkanStatus("error", "❌ Kamera tidak ditemukan pada perangkat ini.");
           }
-        }).catch(err => {
-          tampilkanStatus("error", "❌ Izin kamera ditolak oleh browser. Pastikan izin kamera diaktifkan di pengaturan situs browser Anda.");
+        }).catch(() => {
+          tampilkanStatus("error", "❌ Izin kamera ditolak. Pastikan izin kamera diaktifkan pada browser.");
         });
       });
   }
@@ -219,8 +220,13 @@
   });
 
   function kirimData(qrData, scannerType) {
+    if (SCRIPT_URL.includes("GANTI_DENGAN_ID")) {
+      tampilkanStatus("error", "❌ Anda belum memasukkan URL Google Apps Script pada variabel SCRIPT_URL.");
+      return;
+    }
+
     isProcessing = true;
-    tampilkanStatus("loading", "Memproses absensi...");
+    tampilkanStatus("loading", "Mengirim data absensi...");
 
     const payload = {
       qrData: qrData,
@@ -228,29 +234,36 @@
       status: "Hadir"
     };
 
-    google.script.run
-      .withSuccessHandler(function(res) {
-        if (res.status === "sukses") {
-          tampilkanStatus(
-            "sukses",
-            `✅ <b>Berhasil!</b><br>Nama: ${res.name}<br>Unit: ${res.org}<br>Waktu: ${res.time} (${res.scannerType})`
-          );
-        } else if (res.status === "duplicate") {
-          tampilkanStatus("duplicate", `⚠️ <b>Duplikat:</b> ${res.name}<br>${res.message}`);
-        } else {
-          tampilkanStatus("error", `❌ <b>Gagal:</b> ${res.message}`);
-        }
-
-        setTimeout(() => {
-          isProcessing = false;
-          if (currentMode === 'usb') usbInput.focus();
-        }, 2000);
-      })
-      .withFailureHandler(function(err) {
-        tampilkanStatus("error", "❌ Terjadi kesalahan server: " + err.message);
+    // Mengirim data ke Google Apps Script menggunakan POST (text/plain untuk menghindari blokir CORS)
+    fetch(SCRIPT_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      body: JSON.stringify(payload)
+    })
+    .then(response => response.json())
+    .then(res => {
+      if (res.status === "sukses") {
+        tampilkanStatus(
+          "sukses",
+          `✅ <b>Berhasil!</b><br>Nama: ${res.name}<br>Unit: ${res.org}<br>Waktu: ${res.time} (${res.scannerType})`
+        );
+      } else if (res.status === "duplicate") {
+        tampilkanStatus("duplicate", `⚠️ <b>Duplikat:</b> ${res.name}<br>${res.message}`);
+      } else {
+        tampilkanStatus("error", `❌ <b>Gagal:</b> ${res.message}`);
+      }
+    })
+    .catch(err => {
+      tampilkanStatus("error", "❌ Gagal terhubung ke Google Script: " + err.message);
+    })
+    .finally(() => {
+      setTimeout(() => {
         isProcessing = false;
-      })
-      .processScan(payload);
+        if (currentMode === 'usb') usbInput.focus();
+      }, 2000);
+    });
   }
 
   function tampilkanStatus(tipe, pesan) {
